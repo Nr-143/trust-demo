@@ -884,22 +884,21 @@ export async function createDonationPledge(pledgeData) {
     status: 'pledged',
   };
 
-  const { data, error } = await supabase
+  // Do not chain .select() here: anon donors have INSERT RLS but no SELECT RLS on donation_pledges
+  const { error } = await supabase
     .from('donation_pledges')
-    .insert([payload])
-    .select()
-    .single();
+    .insert([payload]);
 
   if (error) handleDbError('createDonationPledge', error);
   return {
-    ...data,
-    campaignId: data.campaign_id,
-    campaignTitle: data.campaign_title,
-    donorName: data.donor_name,
-    donorEmail: data.donor_email,
-    donorPhone: data.donor_phone,
-    amount: Number(data.amount),
-    timestamp: data.created_at,
+    ...payload,
+    campaignId: payload.campaign_id,
+    campaignTitle: payload.campaign_title,
+    donorName: payload.donor_name,
+    donorEmail: payload.donor_email,
+    donorPhone: payload.donor_phone,
+    amount: Number(payload.amount),
+    timestamp: new Date().toISOString(),
   };
 }
 

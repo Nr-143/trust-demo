@@ -249,7 +249,7 @@ export default function DonationModal({ isOpen, onClose, defaultCampaignId = nul
                   <span className="absolute left-3.5 top-2.5 text-sm font-bold text-gray-400">₹</span>
                   <input
                     type="number"
-                    step="50"
+                    step="1"
                     min="10"
                     {...register('amount', { valueAsNumber: true })}
                     className="w-full pl-8 pr-3.5 py-2 text-xs sm:text-sm border border-stone-300 rounded-xl focus:ring-2 focus:ring-primary/30 focus:border-primary focus:outline-none"
