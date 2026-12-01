@@ -222,7 +222,19 @@ export const donationSchema = z.object({
   campaignTitle: z.string().min(1, 'Campaign title is required'),
   donorName: z.string().min(2, 'Donor name is required'),
   donorEmail: z.string().email('Valid email is required'),
-  donorPhone: z.string().optional(),
+  donorPhone: z
+    .string()
+    .trim()
+    .refine((val) => val.replace(/\D/g, '').length >= 10, {
+      message: 'Valid 10-digit phone / WhatsApp number is required',
+    }),
+  donorPan: z
+    .string()
+    .trim()
+    .transform((val) => val.toUpperCase())
+    .refine((val) => /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(val), {
+      message: 'Valid 10-character PAN number is required (e.g. ABCDE1234F)',
+    }),
   amount: z.coerce.number().min(10, 'Donation amount must be at least ₹10'),
   message: z.string().optional().default(''),
   paymentMethod: z.string().default('Direct Contribution Pledge'),

@@ -859,6 +859,7 @@ export async function fetchDonationPledges() {
       donorName: p.donor_name,
       donorEmail: p.donor_email,
       donorPhone: p.donor_phone,
+      donorPan: p.donor_pan || '',
       amount: Number(p.amount),
       timestamp: p.created_at,
     }));
@@ -880,6 +881,7 @@ export async function createDonationPledge(pledgeData) {
     donor_name: pledgeData.donorName.trim(),
     donor_email: pledgeData.donorEmail.trim(),
     donor_phone: pledgeData.donorPhone ? pledgeData.donorPhone.trim() : null,
+    donor_pan: pledgeData.donorPan ? pledgeData.donorPan.trim().toUpperCase() : null,
     message: pledgeData.message ? pledgeData.message.trim() : null,
     status: 'pledged',
   };
@@ -897,6 +899,7 @@ export async function createDonationPledge(pledgeData) {
     donorName: payload.donor_name,
     donorEmail: payload.donor_email,
     donorPhone: payload.donor_phone,
+    donorPan: payload.donor_pan || '',
     amount: Number(payload.amount),
     timestamp: new Date().toISOString(),
   };

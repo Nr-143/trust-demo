@@ -21,6 +21,7 @@ import {
 import { useSite, useSiteDispatch } from '../../context/SiteContext';
 import { useToast } from '../../context/ToastContext';
 import { formatCurrency, formatDate, handleImageFallback } from '../../utils/helpers';
+import { createDonationPledge } from '../../services/supabaseService';
 import LazyImage from '../../components/common/LazyImage';
 
 const PRESET_AMOUNTS = [100, 500, 1000, 2000];
@@ -33,11 +34,24 @@ export default function CampaignDetailPage() {
   const dispatch = useSiteDispatch();
   const { showSuccess, showError } = useToast();
 
-  // Find target campaign by slug or ID
+  // Find target campaign by slug or ID (hide completed, archived, and draft campaigns from public)
   const campaign = useMemo(() => {
     const list = campaigns || [];
     const cleanSlug = (slug || '').toLowerCase().trim();
-    return list.find((c) => (c.slug && c.slug.toLowerCase() === cleanSlug) || c.id === slug) || null;
+    const match =
+      list.find((c) => (c.slug && c.slug.toLowerCase() === cleanSlug) || c.id === slug) || null;
+    if (!match) return null;
+    if (
+      match.status === 'completed' ||
+      match.status === 'archived' ||
+      match.status === 'draft' ||
+      match.publicationStatus === 'archived' ||
+      match.publicationStatus === 'draft' ||
+      match.publicationStatus === 'completed'
+    ) {
+      return null;
+    }
+    return match;
   }, [campaigns, slug]);
 
   // Stepper state for Donation:
@@ -52,6 +66,7 @@ export default function CampaignDetailPage() {
   const [donorName, setDonorName] = useState('');
   const [donorEmail, setDonorEmail] = useState('');
   const [donorPhone, setDonorPhone] = useState('');
+  const [donorPan, setDonorPan] = useState('');
   const [donorMessage, setDonorMessage] = useState('');
   const [completedDonation, setCompletedDonation] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -119,39 +134,56 @@ export default function CampaignDetailPage() {
       return;
     }
 
+    if (donorPhone.replace(/\D/g, '').length < 10) {
+      showError('Please enter a valid 10-digit phone / WhatsApp number');
+      return;
+    }
+
+    const normalizedPan = donorPan.trim().toUpperCase();
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(normalizedPan)) {
+      showError('Please enter a valid 10-character PAN number (e.g. ABCDE1234F)');
+      return;
+    }
+
     setStep(2); // Move to Review
     const donateElem = document.getElementById('donate-section');
     if (donateElem) donateElem.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const handleConfirmPledge = () => {
+  const handleConfirmPledge = async () => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
-      const receiptId = `M2G-PLEDGE-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-
-      const payload = {
-        id: receiptId,
+      const normalizedPan = donorPan.trim().toUpperCase();
+      const savedPledge = await createDonationPledge({
         campaignId: campaign.id,
         campaignTitle: campaign.title,
         donorName: donorName.trim(),
         donorEmail: donorEmail.trim(),
-        donorPhone: donorPhone.trim() || undefined,
+        donorPhone: donorPhone.trim(),
+        donorPan: normalizedPan,
         amount: Number(activeAmount),
         message: donorMessage.trim() || '',
+      });
+
+      const payload = {
+        ...savedPledge,
+        id:
+          savedPledge.id ||
+          `M2G-PLEDGE-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`,
         paymentMethod: 'Direct Contribution Pledge',
-        timestamp: new Date().toISOString(),
         isDemo: false,
       };
 
-      // Dispatches to SiteContext & persists in LocalStorage
       dispatch({
-        type: 'RECORD_DONATION',
+        type: 'RECORD_PLEDGE',
         payload,
       });
 
       setCompletedDonation(payload);
       setStep(3); // Success Receipt
       showSuccess(
-        `Thank you ${donorName}! Your pledge of ${formatCurrency(activeAmount)} has been credited to ${campaign.title}.`,
+        `Thank you ${donorName}! Your pledge of ${formatCurrency(activeAmount)} has been recorded for ${campaign.title}.`,
         'Pledge Recorded'
       );
 
@@ -159,6 +191,8 @@ export default function CampaignDetailPage() {
       if (donateElem) donateElem.scrollIntoView({ behavior: 'smooth' });
     } catch (err) {
       showError(err.message || 'Failed to record contribution');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -443,7 +477,7 @@ export default function CampaignDetailPage() {
                       <input
                         type="number"
                         min="10"
-                        step="10"
+                        step="1"
                         value={customAmount}
                         onChange={handleCustomAmountChange}
                         placeholder="Or enter custom amount (Min. ₹10)"
@@ -484,8 +518,23 @@ export default function CampaignDetailPage() {
                         type="tel"
                         value={donorPhone}
                         onChange={(e) => setDonorPhone(e.target.value)}
-                        placeholder="Phone Number (Optional)"
+                        placeholder="Phone / WhatsApp Number *"
+                        required
                         className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                      />
+                    </div>
+
+                    <div>
+                      <input
+                        type="text"
+                        maxLength={10}
+                        value={donorPan}
+                        onChange={(e) =>
+                          setDonorPan(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+                        }
+                        placeholder="PAN Number * (e.g. ABCDE1234F)"
+                        required
+                        className="w-full px-3.5 py-2.5 text-xs uppercase tracking-wider bg-white border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                       />
                     </div>
 
@@ -547,9 +596,21 @@ export default function CampaignDetailPage() {
                       <span className="font-semibold text-stone-800">{donorName}</span>
                     </div>
 
-                    <div className="flex justify-between items-baseline">
+                    <div className="flex justify-between items-baseline border-b border-stone-200/60 pb-2">
                       <span className="text-stone-500">Email:</span>
                       <span className="text-stone-700">{donorEmail}</span>
+                    </div>
+
+                    <div className="flex justify-between items-baseline border-b border-stone-200/60 pb-2">
+                      <span className="text-stone-500">Phone / WhatsApp:</span>
+                      <span className="text-stone-700">{donorPhone}</span>
+                    </div>
+
+                    <div className="flex justify-between items-baseline">
+                      <span className="text-stone-500">PAN Number:</span>
+                      <span className="font-mono font-semibold text-stone-800">
+                        {donorPan.trim().toUpperCase()}
+                      </span>
                     </div>
 
                     {donorMessage && (

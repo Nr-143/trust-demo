@@ -7,6 +7,7 @@ import {
   deleteCampaign,
   deleteCloudinaryMedia,
   uploadGalleryMedia,
+  saveSiteContent,
 } from '../../services/supabaseService';
 import { getGalleryMediaType } from '../../services/mediaProcessing';
 import {
@@ -26,6 +27,7 @@ import {
   CheckCircle,
   Upload,
   Loader2,
+  Save,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '../../utils/helpers';
 import { useForm } from 'react-hook-form';
@@ -45,8 +47,8 @@ const campaignFormSchema = z.object({
   startDate: z.string().optional(),
   endDate: z.string().optional(),
   imageUrl: z.string().optional(),
-  status: z.enum(['active', 'completed', 'archived']).default('active'),
-  publicationStatus: z.enum(['published', 'draft', 'archived']).default('published'),
+  status: z.enum(['active', 'completed', 'archived', 'draft']).default('active'),
+  publicationStatus: z.enum(['published', 'draft', 'archived', 'completed']).default('published'),
   location: z.string().optional(),
 });
 
@@ -62,7 +64,7 @@ const ASSET_PRESETS = [
 ];
 
 export default function AdminCampaigns() {
-  const { campaigns, donationPledges, demoDonations, reloadSiteData } = useSite();
+  const { campaigns, programmes, donationPledges, demoDonations, siteInfo, reloadSiteData } = useSite();
   const dispatch = useSiteDispatch();
   const { openDonationModal } = useDonationModal();
   const { showSuccess, showError } = useToast();
@@ -83,6 +85,12 @@ export default function AdminCampaigns() {
   const [editImageFile, setEditImageFile] = useState(null);
   const [editImagePreview, setEditImagePreview] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [campaignsSubtitle, setCampaignsSubtitle] = useState(siteInfo?.campaignsSubtitle || '');
+  const [savingSubtitle, setSavingSubtitle] = useState(false);
+
+  useEffect(() => {
+    setCampaignsSubtitle(siteInfo?.campaignsSubtitle || '');
+  }, [siteInfo?.campaignsSubtitle]);
 
   useEffect(() => {
     if (!createImagePreview) return undefined;
@@ -94,13 +102,27 @@ export default function AdminCampaigns() {
     return () => URL.revokeObjectURL(editImagePreview);
   }, [editImagePreview]);
 
+  const programmeCategories = useMemo(() => {
+    const seen = new Set();
+    const titles = [];
+    (programmes || []).forEach((p) => {
+      if (p.status === 'archived') return;
+      const title = (p.title || '').trim();
+      if (title && !seen.has(title)) {
+        seen.add(title);
+        titles.push(title);
+      }
+    });
+    return titles;
+  }, [programmes]);
+
   // Forms
   const createForm = useForm({
     resolver: zodResolver(campaignFormSchema),
     defaultValues: {
       title: '',
       slug: '',
-      category: 'Clean Water',
+      category: '',
       description: '',
       fullDescription: '',
       goalAmount: 250000,
@@ -161,7 +183,10 @@ export default function AdminCampaigns() {
       endDate: campaign.endDate || '2027-03-31',
       imageUrl: campaign.imageUrl || '',
       status: campaign.status || 'active',
-      publicationStatus: campaign.publicationStatus || 'published',
+      publicationStatus:
+        campaign.status === 'completed'
+          ? 'completed'
+          : campaign.publicationStatus || 'published',
       location: campaign.location || 'Palacode Taluk',
     });
   };
@@ -191,8 +216,20 @@ export default function AdminCampaigns() {
       if (createImageFile) {
         uploadedMedia = await uploadGalleryMedia(createImageFile);
       }
+      const isCompleted = data.publicationStatus === 'completed';
+      const normalizedStatus = isCompleted
+        ? 'completed'
+        : data.publicationStatus === 'published'
+        ? 'active'
+        : data.publicationStatus === 'draft'
+        ? 'draft'
+        : 'archived';
+      const normalizedPubStatus = isCompleted ? 'archived' : data.publicationStatus;
+
       const created = await createCampaign({
         ...data,
+        status: normalizedStatus,
+        publicationStatus: normalizedPubStatus,
         imageUrl: uploadedMedia?.publicUrl || data.imageUrl || '',
         cloudinaryPublicId: uploadedMedia?.publicId || null,
       });
@@ -233,9 +270,21 @@ export default function AdminCampaigns() {
       const previousImageUrl = editingCampaign.imageUrl || '';
       const imageUrl = uploadedMedia?.publicUrl || data.imageUrl || '';
       const imageChanged = Boolean(uploadedMedia) || imageUrl !== previousImageUrl;
+      const isCompleted = data.publicationStatus === 'completed';
+      const normalizedStatus = isCompleted
+        ? 'completed'
+        : data.publicationStatus === 'published'
+        ? 'active'
+        : data.publicationStatus === 'draft'
+        ? 'draft'
+        : 'archived';
+      const normalizedPubStatus = isCompleted ? 'archived' : data.publicationStatus;
+
       const updated = await updateCampaign(editingCampaign.id, {
         ...editingCampaign,
         ...data,
+        status: normalizedStatus,
+        publicationStatus: normalizedPubStatus,
         imageUrl,
         cloudinaryPublicId: uploadedMedia?.publicId
           || (imageChanged ? null : editingCampaign.cloudinaryPublicId || null),
@@ -337,6 +386,25 @@ export default function AdminCampaigns() {
     }
   };
 
+  const handleSaveSubtitle = async (e) => {
+    e.preventDefault();
+    if (savingSubtitle) return;
+    setSavingSubtitle(true);
+    try {
+      const updatedInfo = {
+        ...siteInfo,
+        campaignsSubtitle: campaignsSubtitle.trim(),
+      };
+      await saveSiteContent(updatedInfo);
+      dispatch({ type: 'UPDATE_SITE_INFO', payload: updatedInfo });
+      showSuccess('Public campaigns intro updated.', 'Saved');
+    } catch (err) {
+      showError(err.message || 'Failed to save section intro');
+    } finally {
+      setSavingSubtitle(false);
+    }
+  };
+
   const inputClasses =
     'w-full px-3.5 py-2 text-sm bg-white border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary';
 
@@ -360,7 +428,22 @@ export default function AdminCampaigns() {
         <div className="flex items-center gap-2.5">
           <button
             onClick={() => {
-              createForm.reset();
+              createForm.reset({
+                title: '',
+                slug: '',
+                category: programmeCategories[0] || '',
+                description: '',
+                fullDescription: '',
+                goalAmount: 250000,
+                raisedAmount: 0,
+                donorsCount: 0,
+                startDate: new Date().toISOString().slice(0, 10),
+                endDate: '2027-03-31',
+                imageUrl: ASSET_PRESETS[0].url,
+                status: 'active',
+                publicationStatus: 'published',
+                location: 'Dharmapuri Rural Taluks',
+              });
               setCreateModalOpen(true);
             }}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary-dark text-white text-xs font-semibold rounded-xl shadow-xs transition-colors cursor-pointer"
@@ -421,11 +504,38 @@ export default function AdminCampaigns() {
 
       {activeTab === 'campaigns' ? (
         <>
+          {/* Public Section Intro Subtitle */}
+          <form
+            onSubmit={handleSaveSubtitle}
+            className="bg-white border border-stone-200 rounded-2xl p-4 mb-4 shadow-2xs flex flex-col sm:flex-row sm:items-end gap-3"
+          >
+            <div className="flex-1 min-w-0">
+              <label className="block text-[11px] font-bold text-stone-600 uppercase tracking-wider mb-1">
+                Public Section Intro (Leave blank to auto-list active campaign categories)
+              </label>
+              <input
+                type="text"
+                value={campaignsSubtitle}
+                onChange={(e) => setCampaignsSubtitle(e.target.value)}
+                placeholder="e.g. Targeted community fundraising initiatives supporting rural education and healthcare."
+                className="w-full px-3.5 py-2 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingSubtitle}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#176B36] hover:bg-[#173B2A] disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer shrink-0"
+            >
+              {savingSubtitle ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+              <span>Save Intro</span>
+            </button>
+          </form>
+
           {/* Filter Bar */}
           <div className="bg-white border border-stone-200 rounded-2xl p-4 mb-6 shadow-2xs space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-1.5 overflow-x-auto">
-                {['all', 'active', 'published', 'draft', 'archived'].map((status) => (
+                {['all', 'active', 'published', 'completed', 'draft', 'archived'].map((status) => (
                   <button
                     key={status}
                     type="button"
@@ -483,9 +593,11 @@ export default function AdminCampaigns() {
                       const rawPct = goal > 0 ? Math.round((raised / goal) * 100) : 0;
                       const pct = Math.min(100, rawPct);
                       const isExceeded = raised > goal;
+                      const isCompleted = camp.status === 'completed';
                       const isPub =
-                        camp.publicationStatus === 'published' ||
-                        (!camp.publicationStatus && camp.status === 'active');
+                        !isCompleted &&
+                        (camp.publicationStatus === 'published' ||
+                          (!camp.publicationStatus && camp.status === 'active'));
 
                       const publicUrl = `/campaigns/${camp.slug || camp.id}`;
 
@@ -546,25 +658,54 @@ export default function AdminCampaigns() {
                           <td className="px-4 py-4 whitespace-nowrap">
                             <span
                               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                                isPub
+                                isCompleted
+                                  ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                                  : isPub
                                   ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : camp.publicationStatus === 'archived'
+                                  ? 'bg-stone-100 text-stone-600 border border-stone-200'
                                   : 'bg-amber-50 text-amber-700 border border-amber-200'
                               }`}
                             >
                               <span
                                 className={`h-1.5 w-1.5 rounded-full ${
-                                  isPub ? 'bg-emerald-600' : 'bg-amber-500'
+                                  isCompleted
+                                    ? 'bg-sky-600'
+                                    : isPub
+                                    ? 'bg-emerald-600'
+                                    : camp.publicationStatus === 'archived'
+                                    ? 'bg-stone-500'
+                                    : 'bg-amber-500'
                                 }`}
                               />
-                              <span>{isPub ? 'Published' : 'Draft'}</span>
+                              <span>
+                                {isCompleted
+                                  ? 'Completed'
+                                  : isPub
+                                  ? 'Published'
+                                  : camp.publicationStatus === 'archived'
+                                  ? 'Archived'
+                                  : 'Draft'}
+                              </span>
                             </span>
                           </td>
 
                           <td className="px-4 py-4 whitespace-nowrap text-xs text-stone-600">
                             <span className="capitalize font-medium">{camp.status}</span>
+                            {camp.startDate && (
+                              <span className="block text-[10px] text-stone-500 mt-0.5">
+                                Start: {formatDate(camp.startDate)}
+                              </span>
+                            )}
                             {camp.endDate && (
-                              <span className="block text-[10px] text-stone-400 mt-0.5">
-                                End: {camp.endDate}
+                              <span className="block text-[10px] text-stone-500 mt-0.5">
+                                End: {formatDate(camp.endDate)}
+                              </span>
+                            )}
+                            {isCompleted && (
+                              <span className="block text-[10px] text-sky-700 font-medium mt-0.5">
+                                Completed:{' '}
+                                {formatDate(camp.updated_at || camp.updatedAt || camp.endDate)}
                               </span>
                             )}
                           </td>
@@ -647,6 +788,8 @@ export default function AdminCampaigns() {
                 <thead className="bg-stone-50/50 border-b border-stone-100 text-[11px] font-bold text-stone-500 uppercase tracking-wider">
                   <tr>
                     <th className="px-5 py-3">Supporter Name</th>
+                    <th className="px-4 py-3">Phone / WhatsApp</th>
+                    <th className="px-4 py-3">PAN Number</th>
                     <th className="px-4 py-3">Campaign Pledged</th>
                     <th className="px-4 py-3">Pledge Amount</th>
                     <th className="px-4 py-3">Timestamp</th>
@@ -658,6 +801,12 @@ export default function AdminCampaigns() {
                       <td className="px-5 py-3 font-semibold text-primary-dark">
                         {d.donorName}
                         <span className="block text-[11px] text-stone-400 font-normal">{d.donorEmail}</span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-stone-700 whitespace-nowrap">
+                        {d.donorPhone || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-xs font-mono font-semibold text-stone-800 whitespace-nowrap">
+                        {d.donorPan || '—'}
                       </td>
                       <td className="px-4 py-3 text-xs text-stone-700">{d.campaignTitle}</td>
                       <td className="px-4 py-3 font-bold text-emerald-700">
@@ -706,31 +855,32 @@ export default function AdminCampaigns() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
-                    URL Slug (Optional, auto-generated if blank)
-                  </label>
-                  <input
-                    {...createForm.register('slug')}
-                    className={inputClasses}
-                    placeholder="e.g. clean-drinking-water-eruthukuttahalli"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                  Cause Category *
+                </label>
+                <select {...createForm.register('category')} className={inputClasses}>
+                  {programmeCategories.length === 0 ? (
+                    <option value="">No programmes available</option>
+                  ) : (
+                    programmeCategories.map((progTitle) => (
+                      <option key={progTitle} value={progTitle}>
+                        {progTitle}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
-                    Cause Category *
-                  </label>
-                  <select {...createForm.register('category')} className={inputClasses}>
-                    <option value="Clean Water">Clean Drinking Water</option>
-                    <option value="Education">Education Support</option>
-                    <option value="Environment">Green Villages & Afforestation</option>
-                    <option value="Renewable Energy">Solar Village Lighting</option>
-                    <option value="Healthcare">Rural Health Camps</option>
-                    <option value="Community Infrastructure">Community Infrastructure</option>
-                  </select>
-                </div>
+              <div>
+                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                  URL Slug (Optional, auto-generated if blank)
+                </label>
+                <input
+                  {...createForm.register('slug')}
+                  className={inputClasses}
+                  placeholder="e.g. clean-drinking-water-eruthukuttahalli"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -946,27 +1096,28 @@ export default function AdminCampaigns() {
                 <input {...editForm.register('title')} className={inputClasses} />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
-                    URL Slug
-                  </label>
-                  <input {...editForm.register('slug')} className={inputClasses} />
-                </div>
+              <div>
+                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                  Cause Category *
+                </label>
+                <select {...editForm.register('category')} className={inputClasses}>
+                  {editingCampaign?.category &&
+                    !programmeCategories.includes(editingCampaign.category) && (
+                      <option value={editingCampaign.category}>{editingCampaign.category}</option>
+                    )}
+                  {programmeCategories.map((progTitle) => (
+                    <option key={progTitle} value={progTitle}>
+                      {progTitle}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
-                    Cause Category *
-                  </label>
-                  <select {...editForm.register('category')} className={inputClasses}>
-                    <option value="Clean Water">Clean Drinking Water</option>
-                    <option value="Education">Education Support</option>
-                    <option value="Environment">Green Villages & Afforestation</option>
-                    <option value="Renewable Energy">Solar Village Lighting</option>
-                    <option value="Healthcare">Rural Health Camps</option>
-                    <option value="Community Infrastructure">Community Infrastructure</option>
-                  </select>
-                </div>
+              <div>
+                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                  URL Slug
+                </label>
+                <input {...editForm.register('slug')} className={inputClasses} />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -999,6 +1150,7 @@ export default function AdminCampaigns() {
                   <select {...editForm.register('publicationStatus')} className={inputClasses}>
                     <option value="published">Published</option>
                     <option value="draft">Draft</option>
+                    <option value="completed">Completed</option>
                     <option value="archived">Archived</option>
                   </select>
                 </div>

@@ -93,3 +93,42 @@ export function handleImageFallback(e, fallback = FALLBACK_IMAGE_DATA_URI) {
     e.currentTarget.src = fallback;
   }
 }
+
+/**
+ * Format campaign start and end dates into a friendly, casual timeline string.
+ */
+export function formatCampaignTimeline(startDate, endDate) {
+  const start = startDate ? formatDate(startDate) : '';
+  const end = endDate ? formatDate(endDate) : '';
+  if (start && end) return `Started ${start} · Open until ${end}`;
+  if (start) return `Started ${start}`;
+  if (end) return `Open until ${end}`;
+  return '';
+}
+
+/**
+ * Resolve the campaigns section subtitle from admin settings or active campaign categories.
+ */
+export function getCampaignsSubtitle(siteInfo, campaigns = []) {
+  const custom = (siteInfo?.campaignsSubtitle || '').trim();
+  if (custom) return custom;
+
+  const categories = Array.from(
+    new Set(
+      (campaigns || [])
+        .map((c) => (c.category || '').trim())
+        .filter(Boolean)
+    )
+  );
+
+  if (categories.length === 0) {
+    return 'Targeted community fundraising initiatives supporting verified rural development causes.';
+  }
+  if (categories.length === 1) {
+    return `Targeted community fundraising initiatives supporting ${categories[0]}.`;
+  }
+  if (categories.length === 2) {
+    return `Targeted community fundraising initiatives supporting ${categories[0]} and ${categories[1]}.`;
+  }
+  return `Targeted community fundraising initiatives supporting ${categories.slice(0, -1).join(', ')}, and ${categories[categories.length - 1]}.`;
+}

@@ -101,7 +101,7 @@ export default function AdminDashboard() {
         badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
         title: 'Supporter Pledge',
         name: d.donorName,
-        details: `${formatCurrency(d.amount)} for "${d.campaignTitle}"`,
+        details: `${formatCurrency(d.amount)} for "${d.campaignTitle}"${d.donorPhone ? ` · ${d.donorPhone}` : ''}${d.donorPan ? ` · PAN: ${d.donorPan}` : ''}`,
         status: d.status || 'pledged',
         to: '/admin/campaigns',
         date: d.timestamp || d.created_at,

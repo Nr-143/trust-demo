@@ -158,11 +158,14 @@ CREATE TABLE IF NOT EXISTS public.donation_pledges (
     amount NUMERIC NOT NULL CHECK (amount > 0),
     donor_name TEXT NOT NULL,
     donor_email TEXT NOT NULL,
-    donor_phone TEXT,
+    donor_phone TEXT NOT NULL,
+    donor_pan TEXT NOT NULL,
     message TEXT,
     status TEXT NOT NULL DEFAULT 'pledged' CHECK (status IN ('pledged', 'contacted', 'fulfilled', 'cancelled')),
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now())
 );
+
+ALTER TABLE public.donation_pledges ADD COLUMN IF NOT EXISTS donor_pan TEXT;
 
 -- 11. CONTACT ENQUIRIES TABLE
 CREATE TABLE IF NOT EXISTS public.contact_enquiries (
@@ -286,7 +289,9 @@ DROP POLICY IF EXISTS "Public can submit donation pledges" ON public.donation_pl
 CREATE POLICY "Public can submit donation pledges" ON public.donation_pledges FOR INSERT TO anon, authenticated WITH CHECK (
     amount > 0 AND
     length(trim(donor_name)) >= 2 AND
-    donor_email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
+    donor_email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$' AND
+    length(regexp_replace(coalesce(donor_phone, ''), '[^0-9]', '', 'g')) >= 10 AND
+    donor_pan ~ '^[A-Z]{5}[0-9]{4}[A-Z]$'
 );
 
 DROP POLICY IF EXISTS "Admins can manage donation pledges" ON public.donation_pledges;

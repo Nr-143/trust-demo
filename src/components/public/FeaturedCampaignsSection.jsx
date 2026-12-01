@@ -1,20 +1,26 @@
 import { Link } from 'react-router-dom';
-import { Heart, Users, MapPin, ArrowRight, AlertCircle, PlusCircle } from 'lucide-react';
+import { Heart, Users, MapPin, ArrowRight, Calendar } from 'lucide-react';
 import { useSite, useDonationModal } from '../../context/SiteContext';
-import { formatCurrency, handleImageFallback } from '../../utils/helpers';
+import {
+  formatCurrency,
+  formatCampaignTimeline,
+  getCampaignsSubtitle,
+  handleImageFallback,
+} from '../../utils/helpers';
 import LazyImage from '../common/LazyImage';
 
 export default function FeaturedCampaignsSection() {
-  const { campaigns } = useSite();
+  const { campaigns, siteInfo } = useSite();
   const { openDonationModal } = useDonationModal();
 
-  // Grab published campaigns
+  // Grab published active campaigns (exclude draft, archived, and completed)
   const featured = (campaigns || [])
     .filter(
       (c) =>
-        (c.publicationStatus === 'published' ||
-          (!c.publicationStatus && c.status !== 'archived')) &&
-        c.status !== 'archived'
+        c.status !== 'completed' &&
+        c.status !== 'archived' &&
+        c.status !== 'draft' &&
+        (c.publicationStatus === 'published' || !c.publicationStatus)
     )
     .slice(0, 3);
 
@@ -37,8 +43,7 @@ export default function FeaturedCampaignsSection() {
               Featured Campaigns
             </h2>
             <p className="mt-2 text-sm text-gray-500 max-w-xl">
-              Targeted community fundraising initiatives delivering urgent drinking water kiosks,
-              education kits, and native afforestation.
+              {getCampaignsSubtitle(siteInfo, featured)}
             </p>
           </div>
 
@@ -59,6 +64,7 @@ export default function FeaturedCampaignsSection() {
             const rawPercent = goal > 0 ? Math.round((raised / goal) * 100) : 0;
             const percent = Math.min(100, rawPercent);
             const campaignUrl = `/campaigns/${camp.slug || camp.id}`;
+            const timelineText = formatCampaignTimeline(camp.startDate, camp.endDate);
 
             return (
               <div
@@ -130,6 +136,13 @@ export default function FeaturedCampaignsSection() {
                         </span>
                       </div>
                     </div>
+
+                    {timelineText && (
+                      <div className="flex items-center gap-1.5 text-[11px] text-stone-500 mt-3">
+                        <Calendar size={12} className="text-amber-700 shrink-0" />
+                        <span>{timelineText}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
 

@@ -2,24 +2,30 @@ import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import PageHeader from '../../components/common/PageHeader';
 import { useSite, useDonationModal } from '../../context/SiteContext';
-import { formatCurrency, handleImageFallback } from '../../utils/helpers';
+import {
+  formatCurrency,
+  formatCampaignTimeline,
+  getCampaignsSubtitle,
+  handleImageFallback,
+} from '../../utils/helpers';
 import { Users, MapPin, Heart, ArrowRight, Sparkles, Calendar, Search } from 'lucide-react';
 import LazyImage from '../../components/common/LazyImage';
 
 export default function CampaignsPage() {
-  const { campaigns } = useSite();
+  const { campaigns, siteInfo } = useSite();
   const { openDonationModal } = useDonationModal();
 
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Only published and non-archived campaigns appear in public listings
+  // Only published, active campaigns appear in public listings (exclude draft, archived, completed)
   const publishedCampaigns = useMemo(() => {
     return (campaigns || []).filter((c) => {
       const isPublished =
         c.publicationStatus === 'published' ||
         (!c.publicationStatus && c.status !== 'archived');
-      const isNotArchived = c.status !== 'archived';
+      const isPubliclyActive =
+        c.status !== 'archived' && c.status !== 'completed' && c.status !== 'draft';
 
       const matchesCat = selectedCategory === 'all' || c.category === selectedCategory;
       const matchesSearch =
@@ -27,7 +33,7 @@ export default function CampaignsPage() {
         (c.description || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         (c.location || '').toLowerCase().includes(searchQuery.toLowerCase());
 
-      return isPublished && isNotArchived && matchesCat && matchesSearch;
+      return isPublished && isPubliclyActive && matchesCat && matchesSearch;
     });
   }, [campaigns, selectedCategory, searchQuery]);
 
@@ -45,7 +51,7 @@ export default function CampaignsPage() {
       <PageHeader
         title="Featured Fundraising Campaigns"
         titleTamil="கிராம வளர்ச்சி நிதி திரட்டும் பிரச்சாரங்கள்"
-        description="Targeted grassroots initiatives designed to resolve pressing drinking water, education, and ecological needs in Dharmapuri villages."
+        description={getCampaignsSubtitle(siteInfo, publishedCampaigns)}
       />
 
       <div className="site-container py-10 sm:py-14">
@@ -116,6 +122,7 @@ export default function CampaignsPage() {
               const isExceeded = raised > goal;
 
               const campaignUrl = `/campaigns/${campaign.slug || campaign.id}`;
+              const timelineText = formatCampaignTimeline(campaign.startDate, campaign.endDate);
 
               return (
                 <div
@@ -208,6 +215,13 @@ export default function CampaignsPage() {
                           </div>
                         )}
                       </div>
+
+                      {timelineText && (
+                        <div className="flex items-center gap-1.5 text-[11px] text-stone-500 mt-3">
+                          <Calendar size={12} className="text-amber-700 shrink-0" />
+                          <span>{timelineText}</span>
+                        </div>
+                      )}
                     </div>
                   </div>
 

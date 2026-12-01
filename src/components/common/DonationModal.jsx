@@ -12,7 +12,19 @@ const donationFormSchema = z.object({
   campaignId: z.string().min(1, 'Please select a campaign'),
   donorName: z.string().min(2, 'Please enter your full name (at least 2 characters)'),
   donorEmail: z.string().email('Please enter a valid email address'),
-  donorPhone: z.string().optional(),
+  donorPhone: z
+    .string()
+    .trim()
+    .refine((val) => val.replace(/\D/g, '').length >= 10, {
+      message: 'Please enter a valid 10-digit phone / WhatsApp number',
+    }),
+  donorPan: z
+    .string()
+    .trim()
+    .transform((val) => val.toUpperCase())
+    .refine((val) => /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(val), {
+      message: 'Enter a valid 10-character PAN (e.g. ABCDE1234F)',
+    }),
   amount: z.number().min(10, 'Minimum contribution pledge is ₹10'),
   message: z.string().optional(),
 });
@@ -29,9 +41,13 @@ export default function DonationModal({ isOpen, onClose, defaultCampaignId = nul
   const [lastDonation, setLastDonation] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Filter active/published campaigns or provide general fund fallback
+  // Filter active/published campaigns (exclude completed, archived, draft) or provide general fund fallback
   const activeCampaigns = (campaigns || []).filter(
-    (c) => c.status === 'active' || c.publicationStatus === 'published' || !c.status
+    (c) =>
+      c.status !== 'completed' &&
+      c.status !== 'archived' &&
+      c.status !== 'draft' &&
+      (c.publicationStatus === 'published' || !c.publicationStatus)
   );
   const availableCampaigns =
     activeCampaigns.length > 0
@@ -61,6 +77,7 @@ export default function DonationModal({ isOpen, onClose, defaultCampaignId = nul
       donorName: '',
       donorEmail: '',
       donorPhone: '',
+      donorPan: '',
       message: '',
     },
   });
@@ -101,6 +118,7 @@ export default function DonationModal({ isOpen, onClose, defaultCampaignId = nul
         donorName: formData.donorName,
         donorEmail: formData.donorEmail,
         donorPhone: formData.donorPhone,
+        donorPan: formData.donorPan,
         message: formData.message,
       };
 
@@ -130,35 +148,53 @@ export default function DonationModal({ isOpen, onClose, defaultCampaignId = nul
     onClose();
   };
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsSuccess(false);
+        reset();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose, reset]);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div
+      onClick={handleClose}
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+    >
       <div
-        className="relative bg-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-stone-200 transform transition-all animate-fadeIn"
+        onClick={(e) => e.stopPropagation()}
+        className="relative bg-white rounded-3xl max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-stone-200 transform transition-all animate-fadeIn"
         role="dialog"
         aria-modal="true"
       >
         {/* Modal Header */}
-        <div className="relative bg-[#173B2A] text-white p-6 sm:p-7">
+        <div className="relative shrink-0 bg-[#173B2A] text-white p-5 sm:p-6">
           <button
+            type="button"
             onClick={handleClose}
-            className="absolute top-5 right-5 p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer"
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer"
             aria-label="Close dialog"
           >
             <X size={18} />
           </button>
 
-          <div className="flex items-center gap-2.5 mb-2">
-            <span className="p-2 rounded-xl bg-accent text-[#173B2A]">
-              <Heart size={18} className="fill-current" />
+          <div className="flex items-center gap-2.5 mb-1.5 pr-10">
+            <span className="p-1.5 rounded-xl bg-accent text-[#173B2A]">
+              <Heart size={16} className="fill-current" />
             </span>
             <span className="text-xs font-semibold text-accent uppercase tracking-wider">
               Community Contribution Pledge
             </span>
           </div>
 
-          <h2 className="text-xl sm:text-2xl font-extrabold text-white">
+          <h2 className="text-lg sm:text-2xl font-extrabold text-white pr-8">
             Support Our Rural Mission
           </h2>
           <p className="text-xs text-white/75 mt-1 leading-relaxed">
@@ -167,7 +203,7 @@ export default function DonationModal({ isOpen, onClose, defaultCampaignId = nul
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 sm:p-7">
+        <div className="p-5 sm:p-6 overflow-y-auto flex-1">
           {isSuccess && lastDonation ? (
             <div className="text-center py-4">
               <div className="h-16 w-16 bg-emerald-100 text-[#176B36] rounded-full flex items-center justify-center mx-auto mb-4">
@@ -295,7 +331,7 @@ export default function DonationModal({ isOpen, onClose, defaultCampaignId = nul
 
                   <div>
                     <label className="block text-xs font-semibold text-gray-700 mb-1">
-                      Phone / WhatsApp (Optional)
+                      Phone / WhatsApp *
                     </label>
                     <input
                       type="tel"
@@ -303,7 +339,30 @@ export default function DonationModal({ isOpen, onClose, defaultCampaignId = nul
                       className="w-full px-3.5 py-2 text-xs sm:text-sm border border-stone-300 rounded-xl focus:ring-2 focus:ring-primary/30 focus:border-primary focus:outline-none"
                       placeholder="+91 98765 43210"
                     />
+                    {errors.donorPhone && (
+                      <p className="text-xs text-red-500 mt-1">{errors.donorPhone.message}</p>
+                    )}
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    PAN Number *
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    {...register('donorPan', {
+                      onChange: (e) => {
+                        e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+                      },
+                    })}
+                    className="w-full px-3.5 py-2 text-xs sm:text-sm uppercase tracking-wider border border-stone-300 rounded-xl focus:ring-2 focus:ring-primary/30 focus:border-primary focus:outline-none"
+                    placeholder="e.g. ABCDE1234F"
+                  />
+                  {errors.donorPan && (
+                    <p className="text-xs text-red-500 mt-1">{errors.donorPan.message}</p>
+                  )}
                 </div>
 
                 <div>
