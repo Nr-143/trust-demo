@@ -283,6 +283,7 @@ export default function AdminCampaigns() {
       const updated = await updateCampaign(editingCampaign.id, {
         ...editingCampaign,
         ...data,
+        shortDescription: data.description,
         status: normalizedStatus,
         publicationStatus: normalizedPubStatus,
         imageUrl,
@@ -1177,6 +1178,11 @@ export default function AdminCampaigns() {
                   Short Summary *
                 </label>
                 <textarea {...editForm.register('description')} rows={2} className={inputClasses} />
+                {editForm.formState.errors.description && (
+                  <p className="text-xs text-red-500 mt-1">
+                    {editForm.formState.errors.description.message}
+                  </p>
+                )}
               </div>
 
               <div>

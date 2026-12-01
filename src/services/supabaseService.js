@@ -350,7 +350,7 @@ export async function createCampaign(campaignData) {
     full_title: campaignData.fullTitle || campaignData.title,
     category: campaignData.category,
     description: campaignData.description,
-    short_description: campaignData.shortDescription || campaignData.description,
+    short_description: campaignData.description || campaignData.shortDescription,
     full_description: campaignData.fullDescription || '',
     goal_amount: Number(campaignData.goalAmount || 0),
     raised_amount: Number(campaignData.raisedAmount || 0),
@@ -405,12 +405,19 @@ export async function updateCampaign(id, campaignData) {
     throw new Error('Database is not configured.');
   }
 
+  const cleanSlug = (campaignData.slug || campaignData.title || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
   const payload = {
+    ...(cleanSlug ? { slug: cleanSlug } : {}),
     title: campaignData.title,
     full_title: campaignData.fullTitle || campaignData.title,
     category: campaignData.category,
     description: campaignData.description,
-    short_description: campaignData.shortDescription || campaignData.description,
+    short_description: campaignData.description || campaignData.shortDescription,
     full_description: campaignData.fullDescription || '',
     goal_amount: Number(campaignData.goalAmount || 0),
     raised_amount: Number(campaignData.raisedAmount || 0),
