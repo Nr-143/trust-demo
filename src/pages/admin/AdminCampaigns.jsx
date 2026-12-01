@@ -387,6 +387,14 @@ export default function AdminCampaigns() {
     }
   };
 
+  const handleFormValidationError = (formErrors) => {
+    const firstError = Object.values(formErrors || {}).find((err) => err?.message);
+    showError(
+      firstError?.message || 'Please check the required fields before submitting.',
+      'Validation Error'
+    );
+  };
+
   const handleSaveSubtitle = async (e) => {
     e.preventDefault();
     if (savingSubtitle) return;
@@ -844,7 +852,10 @@ export default function AdminCampaigns() {
               </button>
             </div>
 
-            <form onSubmit={createForm.handleSubmit(handleCreateSubmit)} className="mt-4 space-y-4">
+            <form
+              onSubmit={createForm.handleSubmit(handleCreateSubmit, handleFormValidationError)}
+              className="mt-4 space-y-4"
+            >
               <div>
                 <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
                   Campaign Title *
@@ -854,6 +865,11 @@ export default function AdminCampaigns() {
                   className={inputClasses}
                   placeholder="e.g. Clean Drinking Water for Eruthukuttahalli"
                 />
+                {createForm.formState.errors.title && (
+                  <p className="text-xs text-red-500 mt-1">
+                    {createForm.formState.errors.title.message}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -871,6 +887,11 @@ export default function AdminCampaigns() {
                     ))
                   )}
                 </select>
+                {createForm.formState.errors.category && (
+                  <p className="text-xs text-red-500 mt-1">
+                    {createForm.formState.errors.category.message}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -895,6 +916,11 @@ export default function AdminCampaigns() {
                     className={inputClasses}
                     placeholder="250000"
                   />
+                  {createForm.formState.errors.goalAmount && (
+                    <p className="text-xs text-red-500 mt-1">
+                      {createForm.formState.errors.goalAmount.message}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -907,6 +933,11 @@ export default function AdminCampaigns() {
                     className={inputClasses}
                     placeholder="0"
                   />
+                  {createForm.formState.errors.raisedAmount && (
+                    <p className="text-xs text-red-500 mt-1">
+                      {createForm.formState.errors.raisedAmount.message}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -944,6 +975,11 @@ export default function AdminCampaigns() {
                   className={inputClasses}
                   placeholder="Summary shown on campaign listings..."
                 />
+                {createForm.formState.errors.description && (
+                  <p className="text-xs text-red-500 mt-1">
+                    {createForm.formState.errors.description.message}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1089,12 +1125,20 @@ export default function AdminCampaigns() {
               </button>
             </div>
 
-            <form onSubmit={editForm.handleSubmit(handleEditSubmit)} className="mt-4 space-y-4">
+            <form
+              onSubmit={editForm.handleSubmit(handleEditSubmit, handleFormValidationError)}
+              className="mt-4 space-y-4"
+            >
               <div>
                 <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
                   Campaign Title *
                 </label>
                 <input {...editForm.register('title')} className={inputClasses} />
+                {editForm.formState.errors.title && (
+                  <p className="text-xs text-red-500 mt-1">
+                    {editForm.formState.errors.title.message}
+                  </p>
+                )}
               </div>
 
               <div>
