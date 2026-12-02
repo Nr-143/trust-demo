@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
+import { Fragment, useState } from 'react';
 import {
   GraduationCap,
   Briefcase,
@@ -103,6 +103,28 @@ export default function ProgrammeDetailPage() {
   const Icon = iconMap[programme.icon] || GraduationCap;
   const projects = Array.isArray(programme.projects) ? programme.projects : [];
 
+  // Build ancestor chain for nested programme breadcrumbs (Home / Programmes / Parent / Child)
+  const ancestors = [];
+  let cursorParentId = programme.parentId;
+  const visitedAncestors = new Set([programme.id]);
+  while (cursorParentId && !visitedAncestors.has(cursorParentId)) {
+    const parent = (programmes || []).find((p) => p.id === cursorParentId);
+    if (!parent) break;
+    visitedAncestors.add(parent.id);
+    ancestors.unshift(parent);
+    cursorParentId = parent.parentId;
+  }
+  const directParent = ancestors.length > 0 ? ancestors[ancestors.length - 1] : null;
+
+  // Child programmes under this programme (sorted by custom displayOrder)
+  const childProgrammes = (programmes || [])
+    .filter(
+      (p) =>
+        p.parentId === programme.id &&
+        (p.status === 'active' || p.status === 'published' || !p.status)
+    )
+    .sort((a, b) => Number(a.displayOrder ?? 0) - Number(b.displayOrder ?? 0));
+
   return (
     <div className="bg-[#FAF8F2] min-h-screen pb-20">
       {/* Breadcrumb Navigation */}
@@ -127,6 +149,19 @@ export default function ProgrammeDetailPage() {
                   Programmes
                 </Link>
               </li>
+              {ancestors.map((anc) => (
+                <Fragment key={anc.id}>
+                  <li aria-hidden="true" className="text-stone-300">/</li>
+                  <li>
+                    <Link
+                      to={`/programmes/${anc.slug || anc.id}`}
+                      className="hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176B36] rounded-xs truncate max-w-[140px] inline-block align-bottom"
+                    >
+                      {anc.title}
+                    </Link>
+                  </li>
+                </Fragment>
+              ))}
               <li aria-hidden="true" className="text-stone-300">/</li>
               <li className="font-semibold text-[#173B2A] truncate max-w-[200px] sm:max-w-none" aria-current="page">
                 {programme.title}
@@ -134,11 +169,11 @@ export default function ProgrammeDetailPage() {
             </ol>
 
             <Link
-              to="/programmes"
+              to={directParent ? `/programmes/${directParent.slug || directParent.id}` : '/programmes'}
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#176B36] hover:text-[#173B2A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176B36] rounded-xs"
             >
               <ArrowLeft size={13} />
-              <span>All Programmes</span>
+              <span>{directParent ? `Back to ${directParent.title}` : 'All Programmes'}</span>
             </Link>
           </div>
         </div>
@@ -225,8 +260,97 @@ export default function ProgrammeDetailPage() {
           <ProgrammeMediaPyramid programme={programme} />
         </section>
 
-        {/* Section B: Projects and Completed Activities (Only shown when projects exist) */}
-        {projects.length > 0 && (
+        {/* Section B: Child Programmes (Managed in Admin with custom order & nested support) */}
+        {childProgrammes.length > 0 && (
+          <section aria-labelledby="child-programmes-heading" className="mb-12">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6 pb-3 border-b border-stone-200">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#176B36] mb-1">
+                  <span>Initiatives Under {programme.title}</span>
+                </div>
+                <h2 id="child-programmes-heading" className="text-xl sm:text-2xl font-bold text-[#173B2A]">
+                  Sub-Programmes &amp; Field Activities
+                </h2>
+              </div>
+              <p className="text-xs text-stone-500 max-w-sm sm:text-right">
+                Select any initiative below to view its full details, media gallery, and nested programmes.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
+              {childProgrammes.map((child) => {
+                const childUrl = `/programmes/${child.slug || child.id}`;
+                const ChildIcon = iconMap[child.icon] || FolderKanban;
+                const grandChildrenCount = (programmes || []).filter(
+                  (p) =>
+                    p.parentId === child.id &&
+                    (p.status === 'active' || p.status === 'published' || !p.status)
+                ).length;
+
+                return (
+                  <Link
+                    key={child.id}
+                    to={childUrl}
+                    className="group bg-white border border-stone-200 rounded-2xl overflow-hidden shadow-2xs hover:shadow-md hover:border-emerald-400/70 transition-all flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="relative h-52 bg-stone-100 overflow-hidden">
+                        {child.imageUrl ? (
+                          <img
+                            src={child.imageUrl}
+                            alt={child.title}
+                            onError={handleImageFallback}
+                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          />
+                        ) : (
+                          <div className="h-full w-full flex items-center justify-center text-stone-300">
+                            <ChildIcon size={36} />
+                          </div>
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent pointer-events-none" />
+                        <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/95 text-[#173B2A] shadow-xs">
+                          <ChildIcon size={12} className="text-[#176B36]" />
+                          <span>{child.category || programme.category}</span>
+                        </span>
+                      </div>
+
+                      <div className="p-5 sm:p-6">
+                        <h3 className="text-lg font-bold text-[#173B2A] group-hover:text-[#176B36] transition-colors leading-snug">
+                          {child.fullTitle || child.title}
+                        </h3>
+                        {child.titleTamil && (
+                          <p className="text-xs font-tamil text-emerald-800/80 font-medium mt-1">
+                            {child.titleTamil}
+                          </p>
+                        )}
+                        <p className="text-sm text-gray-600 leading-relaxed mt-2.5">
+                          {child.description}
+                        </p>
+                        {child.details && (
+                          <p className="text-xs text-stone-500 leading-relaxed mt-2.5 pl-3 border-l-2 border-emerald-400 line-clamp-3">
+                            {child.details}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="px-5 sm:px-6 py-3.5 border-t border-stone-100 bg-stone-50/50 flex items-center justify-between text-xs font-semibold text-[#176B36]">
+                      <span>
+                        {grandChildrenCount > 0
+                          ? `Explore Programme (${grandChildrenCount} sub-programmes)`
+                          : 'View Programme Details'}
+                      </span>
+                      <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Section C: Legacy Projects and Completed Activities (Shown only when no child programmes exist) */}
+        {childProgrammes.length === 0 && projects.length > 0 && (
           <section aria-labelledby="activities-heading" className="mb-12">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6 pb-3 border-b border-stone-200">
               <div>

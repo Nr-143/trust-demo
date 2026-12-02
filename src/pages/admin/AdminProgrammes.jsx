@@ -36,6 +36,9 @@ import {
   Droplet,
   Waves,
   Loader2,
+  ArrowUp,
+  ArrowDown,
+  CornerDownRight,
 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -49,6 +52,9 @@ const programmeFormSchema = z.object({
   icon: z.string().default('GraduationCap'),
   imageUrl: z.string().min(1, 'Image URL is required'),
   description: z.string().min(10, 'Description must be at least 10 characters'),
+  details: z.string().optional().default(''),
+  parentId: z.string().optional().nullable().default(''),
+  displayOrder: z.coerce.number().int().min(0).default(0),
   status: z.enum(['active', 'draft', 'archived']).default('active'),
 });
 
@@ -150,6 +156,9 @@ export default function AdminProgrammes() {
       icon: 'GraduationCap',
       imageUrl: PRESET_IMAGES[0].url,
       description: '',
+      details: '',
+      parentId: '',
+      displayOrder: 0,
       status: 'active',
     },
   });
@@ -159,9 +168,59 @@ export default function AdminProgrammes() {
     resolver: zodResolver(programmeFormSchema),
   });
 
+  const programmeById = useMemo(() => {
+    const map = new Map();
+    (programmes || []).forEach((p) => map.set(p.id, p));
+    return map;
+  }, [programmes]);
+
+  // Flatten programmes into hierarchical tree order (parent followed by its sorted children recursively)
+  const hierarchicalProgrammes = useMemo(() => {
+    const list = programmes || [];
+    const childrenByParent = new Map();
+    list.forEach((p) => {
+      const pid = p.parentId && programmeById.has(p.parentId) ? p.parentId : null;
+      if (!childrenByParent.has(pid)) childrenByParent.set(pid, []);
+      childrenByParent.get(pid).push(p);
+    });
+    childrenByParent.forEach((group) =>
+      group.sort((a, b) => (Number(a.displayOrder ?? 0) - Number(b.displayOrder ?? 0)))
+    );
+
+    const result = [];
+    const visited = new Set();
+    const walk = (parentId, depth) => {
+      const nodes = childrenByParent.get(parentId) || [];
+      nodes.forEach((node) => {
+        if (visited.has(node.id)) return;
+        visited.add(node.id);
+        result.push({ ...node, _depth: depth });
+        walk(node.id, depth + 1);
+      });
+    };
+    walk(null, 0);
+    return result;
+  }, [programmes, programmeById]);
+
+  const disallowedEditParentIds = useMemo(() => {
+    if (!editingProgramme) return new Set();
+    const blocked = new Set([editingProgramme.id]);
+    let added = true;
+    while (added) {
+      added = false;
+      (programmes || []).forEach((p) => {
+        if (p.parentId && blocked.has(p.parentId) && !blocked.has(p.id)) {
+          blocked.add(p.id);
+          added = true;
+        }
+      });
+    }
+    return blocked;
+  }, [editingProgramme, programmes]);
+
   // Filter programmes
   const filteredProgrammes = useMemo(() => {
-    return (programmes || []).filter((p) => {
+    return hierarchicalProgrammes.filter((p) => {
       const matchesSearch =
         (p.title || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         (p.titleTamil || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -171,7 +230,7 @@ export default function AdminProgrammes() {
       const matchesStatus = filterStatus === 'all' || p.status === filterStatus;
       return matchesSearch && matchesStatus;
     });
-  }, [programmes, searchQuery, filterStatus]);
+  }, [hierarchicalProgrammes, searchQuery, filterStatus]);
 
   // Counts
   const counts = useMemo(() => {
@@ -203,8 +262,71 @@ export default function AdminProgrammes() {
       icon: prog.icon || 'GraduationCap',
       imageUrl: prog.imageUrl || PRESET_IMAGES[0].url,
       description: prog.description || '',
+      details: prog.details || '',
+      parentId: prog.parentId || '',
+      displayOrder: Number(prog.displayOrder ?? 0),
       status: prog.status || 'active',
     });
+  };
+
+  const handleOpenCreateChild = (parentProg) => {
+    const siblings = (programmes || []).filter((p) => p.parentId === parentProg.id);
+    const nextOrder =
+      siblings.length > 0
+        ? Math.max(...siblings.map((s) => Number(s.displayOrder ?? 0))) + 1
+        : 0;
+    createForm.reset({
+      title: '',
+      titleTamil: '',
+      category: parentProg.category || 'Education',
+      icon: parentProg.icon || 'GraduationCap',
+      imageUrl: parentProg.imageUrl || PRESET_IMAGES[0].url,
+      description: '',
+      details: '',
+      parentId: parentProg.id,
+      displayOrder: nextOrder,
+      status: 'active',
+    });
+    setCreateMediaFiles([]);
+    setCreateGallerySelection([]);
+    setCreateModalOpen(true);
+  };
+
+  const handleMoveOrder = async (prog, direction) => {
+    const parentKey = prog.parentId || null;
+    const siblings = (programmes || [])
+      .filter((p) => (p.parentId || null) === parentKey)
+      .sort((a, b) => Number(a.displayOrder ?? 0) - Number(b.displayOrder ?? 0));
+
+    const idx = siblings.findIndex((s) => s.id === prog.id);
+    const swapIdx = idx + direction;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= siblings.length) return;
+
+    const reordered = [...siblings];
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(swapIdx, 0, moved);
+
+    try {
+      await Promise.all(
+        reordered.map(async (item, newOrder) => {
+          if (Number(item.displayOrder ?? 0) === newOrder) return;
+          const updated = await updateProgramme(item.id, { ...item, displayOrder: newOrder });
+          dispatch({ type: 'UPDATE_PROGRAMME', payload: updated });
+        })
+      );
+      if (typeof reloadSiteData === 'function') reloadSiteData();
+      showSuccess(`Order updated for "${prog.title}".`, 'Reordered');
+    } catch (err) {
+      showError(err.message || 'Failed to reorder programme');
+    }
+  };
+
+  const handleFormValidationError = (formErrors) => {
+    const firstError = Object.values(formErrors || {}).find((err) => err?.message);
+    showError(
+      firstError?.message || 'Please check required programme fields before saving.',
+      'Validation Error'
+    );
   };
 
   const handleCreateMediaSelection = (event) => {
@@ -303,6 +425,9 @@ export default function AdminProgrammes() {
       const primaryImage = mediaGallery.find((item) => item.mediaType === 'image');
       const payload = {
         ...data,
+        parentId: data.parentId || null,
+        displayOrder: Number(data.displayOrder || 0),
+        details: (data.details || '').trim(),
         imageUrl: primaryImage?.url || data.imageUrl,
         mediaType: primaryImage?.mediaType || getMediaTypeFromUrl(data.imageUrl),
         cloudinaryPublicId: primaryImage?.publicId || null,
@@ -376,6 +501,9 @@ export default function AdminProgrammes() {
       const updated = await updateProgramme(editingProgramme.id, {
         ...editingProgramme,
         ...data,
+        parentId: data.parentId || null,
+        displayOrder: Number(data.displayOrder ?? 0),
+        details: (data.details || '').trim(),
         imageUrl,
         mediaType: primaryImage?.mediaType || getMediaTypeFromUrl(imageUrl),
         cloudinaryPublicId: primaryImage?.publicId || null,
@@ -505,7 +633,23 @@ export default function AdminProgrammes() {
 
         <button
           onClick={() => {
-            createForm.reset();
+            const topSiblings = (programmes || []).filter((p) => !p.parentId);
+            const nextOrder =
+              topSiblings.length > 0
+                ? Math.max(...topSiblings.map((s) => Number(s.displayOrder ?? 0))) + 1
+                : 0;
+            createForm.reset({
+              title: '',
+              titleTamil: '',
+              category: 'Education',
+              icon: 'GraduationCap',
+              imageUrl: PRESET_IMAGES[0].url,
+              description: '',
+              details: '',
+              parentId: '',
+              displayOrder: nextOrder,
+              status: 'active',
+            });
             setCreateMediaFiles([]);
             setCreateGallerySelection([]);
             setCreateModalOpen(true);
@@ -591,16 +735,33 @@ export default function AdminProgrammes() {
                 <tr>
                   <th className="px-5 py-3.5">Programme Details</th>
                   <th className="px-4 py-3.5">Category</th>
+                  <th className="px-4 py-3.5">Order</th>
                   <th className="px-4 py-3.5">Status</th>
                   <th className="px-5 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {filteredProgrammes.map((prog) => {
+                  const depth = prog._depth || 0;
+                  const parentProg = prog.parentId ? programmeById.get(prog.parentId) : null;
                   return (
-                    <tr key={prog.id} className="hover:bg-stone-50/70 transition-colors">
+                    <tr
+                      key={prog.id}
+                      className={`hover:bg-stone-50/70 transition-colors ${
+                        depth > 0 ? 'bg-stone-50/40' : ''
+                      }`}
+                    >
                       <td className="px-5 py-4">
-                        <div className="flex items-center gap-3.5">
+                        <div
+                          className="flex items-center gap-3.5"
+                          style={{ paddingLeft: `${Math.min(depth, 4) * 24}px` }}
+                        >
+                          {depth > 0 && (
+                            <CornerDownRight
+                              size={16}
+                              className="text-emerald-700 shrink-0"
+                            />
+                          )}
                           <MediaPreview
                             src={prog.imageUrl}
                             alt={prog.title}
@@ -612,9 +773,16 @@ export default function AdminProgrammes() {
                             }}
                           />
                           <div className="min-w-0 max-w-md">
-                            <p className="font-bold text-primary-dark truncate text-sm">
-                              {prog.title}
-                            </p>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="font-bold text-primary-dark truncate text-sm">
+                                {prog.title}
+                              </p>
+                              {parentProg && (
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                  Child of {parentProg.title}
+                                </span>
+                              )}
+                            </div>
                             {prog.titleTamil && (
                               <p className="text-xs text-emerald-800 font-tamil font-medium truncate">
                                 {prog.titleTamil}
@@ -631,6 +799,30 @@ export default function AdminProgrammes() {
                         <span className="inline-block px-2.5 py-1 rounded-lg text-xs font-semibold bg-stone-100 text-stone-700">
                           {prog.category}
                         </span>
+                      </td>
+
+                      <td className="px-4 py-4 whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 text-xs font-bold">
+                            #{Number(prog.displayOrder ?? 0)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveOrder(prog, -1)}
+                            className="p-1 text-stone-400 hover:text-stone-800 hover:bg-stone-100 rounded-md transition-colors cursor-pointer"
+                            title="Move Up"
+                          >
+                            <ArrowUp size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveOrder(prog, 1)}
+                            className="p-1 text-stone-400 hover:text-stone-800 hover:bg-stone-100 rounded-md transition-colors cursor-pointer"
+                            title="Move Down"
+                          >
+                            <ArrowDown size={13} />
+                          </button>
+                        </div>
                       </td>
 
                       <td className="px-4 py-4 whitespace-nowrap">
@@ -658,6 +850,17 @@ export default function AdminProgrammes() {
 
                       <td className="px-5 py-4 whitespace-nowrap text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {/* Add Child Programme */}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCreateChild(prog)}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 border border-emerald-200 rounded-lg transition-colors cursor-pointer"
+                            title={`Add child programme under "${prog.title}"`}
+                          >
+                            <Plus size={12} />
+                            <span>Child</span>
+                          </button>
+
                           {/* View Preview */}
                           <button
                             type="button"
@@ -740,7 +943,10 @@ export default function AdminProgrammes() {
               </button>
             </div>
 
-            <form onSubmit={createForm.handleSubmit(handleCreateSubmit)} className="mt-4 space-y-4">
+            <form
+              onSubmit={createForm.handleSubmit(handleCreateSubmit, handleFormValidationError)}
+              className="mt-4 space-y-4"
+            >
               <div>
                 <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
                   Programme Title (English) *
@@ -795,6 +1001,36 @@ export default function AdminProgrammes() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                    Parent Programme (Optional)
+                  </label>
+                  <select {...createForm.register('parentId')} className={inputClasses}>
+                    <option value="">None (Top-level Programme)</option>
+                    {hierarchicalProgrammes.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {'— '.repeat(p._depth || 0)}
+                        {p.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                    Display Order
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    {...createForm.register('displayOrder', { valueAsNumber: true })}
+                    className={inputClasses}
+                    placeholder="0"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
                   Short Description *
@@ -810,6 +1046,18 @@ export default function AdminProgrammes() {
                     {createForm.formState.errors.description.message}
                   </p>
                 )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                  Detailed Description (Neat Narrative)
+                </label>
+                <textarea
+                  {...createForm.register('details')}
+                  rows={3}
+                  className={inputClasses}
+                  placeholder="Optional detailed notes, goals, and village-level execution details..."
+                />
               </div>
 
               <div>
@@ -1001,7 +1249,10 @@ export default function AdminProgrammes() {
               </button>
             </div>
 
-            <form onSubmit={editForm.handleSubmit(handleEditSubmit)} className="mt-4 space-y-4">
+            <form
+              onSubmit={editForm.handleSubmit(handleEditSubmit, handleFormValidationError)}
+              className="mt-4 space-y-4"
+            >
               <div>
                 <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
                   Programme Title (English) *
@@ -1048,11 +1299,60 @@ export default function AdminProgrammes() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                    Parent Programme (Optional)
+                  </label>
+                  <select {...editForm.register('parentId')} className={inputClasses}>
+                    <option value="">None (Top-level Programme)</option>
+                    {hierarchicalProgrammes
+                      .filter((p) => !disallowedEditParentIds.has(p.id))
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {'— '.repeat(p._depth || 0)}
+                          {p.title}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                    Display Order
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    {...editForm.register('displayOrder', { valueAsNumber: true })}
+                    className={inputClasses}
+                    placeholder="0"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
                   Short Description *
                 </label>
                 <textarea {...editForm.register('description')} rows={3} className={inputClasses} />
+                {editForm.formState.errors.description && (
+                  <p className="text-xs text-red-500 mt-1">
+                    {editForm.formState.errors.description.message}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                  Detailed Description (Neat Narrative)
+                </label>
+                <textarea
+                  {...editForm.register('details')}
+                  rows={3}
+                  className={inputClasses}
+                  placeholder="Optional detailed notes, goals, and village-level execution details..."
+                />
               </div>
 
               <div>

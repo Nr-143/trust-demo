@@ -44,9 +44,11 @@ export default function ProgrammesSection() {
     'Water Management',
   ];
 
-  const activeProgrammes = (programmes || []).filter(
-    (p) => p.status === 'active' || p.status === 'published' || !p.status
-  );
+  const activeProgrammes = (programmes || [])
+    .filter(
+      (p) => !p.parentId && (p.status === 'active' || p.status === 'published' || !p.status)
+    )
+    .sort((a, b) => Number(a.displayOrder ?? 0) - Number(b.displayOrder ?? 0));
 
   const filteredProgrammes =
     selectedCategory === 'All'

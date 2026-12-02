@@ -17,7 +17,7 @@ import {
 // Helper to normalize Supabase errors
 function handleDbError(operation, error) {
   console.error(`[Supabase Error in ${operation}]:`, error);
-  if (error?.code === 'PGRST205' || error?.message?.includes('schema cache')) {
+  if (error?.code === 'PGRST205') {
     throw new Error(
       `Database table not found. Please run the 'supabase/schema.sql' script in your Supabase SQL Editor to initialize the tables.`
     );
@@ -101,6 +101,8 @@ export async function fetchProgrammes() {
     if (data && data.length > 0) {
       return data.map((p) => ({
         ...p,
+        parentId: p.parent_id || p.parentId || null,
+        displayOrder: Number(p.display_order ?? p.displayOrder ?? 0),
         fullTitle: p.full_title || p.fullTitle || p.title,
         titleTamil: p.title_tamil || p.titleTamil || '',
         imageUrl: p.image_url || p.imageUrl,
@@ -169,6 +171,7 @@ export async function createProgramme(programmeData) {
     projects: Array.isArray(programmeData.projects) ? programmeData.projects : [],
     media_gallery: Array.isArray(programmeData.mediaGallery) ? programmeData.mediaGallery : [],
     status: programmeData.status || 'active',
+    parent_id: programmeData.parentId || null,
     display_order: Number(programmeData.displayOrder || 0),
     updated_at: new Date().toISOString(),
   };
@@ -194,6 +197,8 @@ export async function createProgramme(programmeData) {
   if (error) handleDbError('createProgramme', error);
   return {
     ...data,
+    parentId: data?.parent_id ?? (programmeData.parentId || null),
+    displayOrder: Number(data?.display_order ?? programmeData.displayOrder ?? 0),
     fullTitle: data?.full_title || programmeData.fullTitle || cleanTitle,
     titleTamil: data?.title_tamil || programmeData.titleTamil || '',
     imageUrl: data?.image_url || programmeData.imageUrl,
@@ -230,6 +235,8 @@ export async function updateProgramme(id, programmeData) {
     projects: Array.isArray(programmeData.projects) ? programmeData.projects : [],
     media_gallery: Array.isArray(programmeData.mediaGallery) ? programmeData.mediaGallery : [],
     status: programmeData.status || 'active',
+    parent_id: programmeData.parentId || null,
+    display_order: Number(programmeData.displayOrder ?? 0),
     updated_at: new Date().toISOString(),
   };
 
@@ -243,6 +250,8 @@ export async function updateProgramme(id, programmeData) {
   if (error) handleDbError('updateProgramme', error);
   return {
     ...data,
+    parentId: data?.parent_id ?? (programmeData.parentId || null),
+    displayOrder: Number(data?.display_order ?? programmeData.displayOrder ?? 0),
     fullTitle: data?.full_title || programmeData.fullTitle || data?.title,
     titleTamil: data?.title_tamil || programmeData.titleTamil || '',
     imageUrl: data?.image_url || programmeData.imageUrl,

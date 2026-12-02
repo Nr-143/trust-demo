@@ -67,16 +67,20 @@ CREATE TABLE IF NOT EXISTS public.programmes (
     highlights JSONB DEFAULT '[]'::jsonb,
     projects JSONB DEFAULT '[]'::jsonb,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'draft', 'archived')),
+    parent_id TEXT REFERENCES public.programmes(id) ON DELETE SET NULL,
     display_order INT DEFAULT 0,
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()),
     updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now())
 );
 
 ALTER TABLE public.programmes
+    ADD COLUMN IF NOT EXISTS parent_id TEXT REFERENCES public.programmes(id) ON DELETE SET NULL,
     ADD COLUMN IF NOT EXISTS media_type TEXT NOT NULL DEFAULT 'image'
         CHECK (media_type IN ('image', 'video')),
     ADD COLUMN IF NOT EXISTS cloudinary_public_id TEXT,
     ADD COLUMN IF NOT EXISTS media_gallery JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+CREATE INDEX IF NOT EXISTS idx_programmes_parent_id ON public.programmes(parent_id);
 
 -- 6. CAMPAIGNS TABLE (Grassroots funding campaigns)
 CREATE TABLE IF NOT EXISTS public.campaigns (
