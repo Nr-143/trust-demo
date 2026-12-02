@@ -64,7 +64,7 @@ const ASSET_PRESETS = [
 ];
 
 export default function AdminCampaigns() {
-  const { campaigns, programmes, donationPledges, demoDonations, siteInfo, reloadSiteData } = useSite();
+  const { campaigns, donationPledges, demoDonations, siteInfo, reloadSiteData } = useSite();
   const dispatch = useSiteDispatch();
   const { openDonationModal } = useDonationModal();
   const { showSuccess, showError } = useToast();
@@ -102,19 +102,14 @@ export default function AdminCampaigns() {
     return () => URL.revokeObjectURL(editImagePreview);
   }, [editImagePreview]);
 
-  const programmeCategories = useMemo(() => {
-    const seen = new Set();
-    const titles = [];
-    (programmes || []).forEach((p) => {
-      if (p.status === 'archived') return;
-      const title = (p.title || '').trim();
-      if (title && !seen.has(title)) {
-        seen.add(title);
-        titles.push(title);
-      }
-    });
-    return titles;
-  }, [programmes]);
+const CAUSE_CATEGORIES = [
+  'Rural Education & Learning Centres',
+  'Rural Livelihood & Women Empowerment Initiative',
+  'Drug-Free Society & Rural Sports Development',
+  'Afforestation, Biodiversity & Clean Solar Energy',
+  'Rural Sanitation & Community Health Initiatives',
+  'Pond Restoration & Traditional Water Conservation',
+];
 
   // Forms
   const createForm = useForm({
@@ -122,7 +117,7 @@ export default function AdminCampaigns() {
     defaultValues: {
       title: '',
       slug: '',
-      category: '',
+      category: CAUSE_CATEGORIES[0],
       description: '',
       fullDescription: '',
       goalAmount: 250000,
@@ -440,7 +435,7 @@ export default function AdminCampaigns() {
               createForm.reset({
                 title: '',
                 slug: '',
-                category: programmeCategories[0] || '',
+                category: CAUSE_CATEGORIES[0],
                 description: '',
                 fullDescription: '',
                 goalAmount: 250000,
@@ -877,15 +872,11 @@ export default function AdminCampaigns() {
                   Cause Category *
                 </label>
                 <select {...createForm.register('category')} className={inputClasses}>
-                  {programmeCategories.length === 0 ? (
-                    <option value="">No programmes available</option>
-                  ) : (
-                    programmeCategories.map((progTitle) => (
-                      <option key={progTitle} value={progTitle}>
-                        {progTitle}
-                      </option>
-                    ))
-                  )}
+                  {CAUSE_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
                 </select>
                 {createForm.formState.errors.category && (
                   <p className="text-xs text-red-500 mt-1">
@@ -1147,12 +1138,12 @@ export default function AdminCampaigns() {
                 </label>
                 <select {...editForm.register('category')} className={inputClasses}>
                   {editingCampaign?.category &&
-                    !programmeCategories.includes(editingCampaign.category) && (
+                    !CAUSE_CATEGORIES.includes(editingCampaign.category) && (
                       <option value={editingCampaign.category}>{editingCampaign.category}</option>
                     )}
-                  {programmeCategories.map((progTitle) => (
-                    <option key={progTitle} value={progTitle}>
-                      {progTitle}
+                  {CAUSE_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
                     </option>
                   ))}
                 </select>
