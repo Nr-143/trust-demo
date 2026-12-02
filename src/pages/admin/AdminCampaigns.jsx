@@ -154,11 +154,14 @@ const CAUSE_CATEGORIES = [
     });
   }, [campaigns, searchQuery, statusFilter]);
 
-  // Aggregate metrics
-  const totalGoal = (campaigns || []).reduce((sum, c) => sum + (Number(c.goalAmount) || 0), 0);
-  const totalRaised = (campaigns || []).reduce((sum, c) => sum + (Number(c.raisedAmount) || 0), 0);
+  // Aggregate metrics (exclude completed campaigns)
+  const ongoingCampaigns = (campaigns || []).filter(
+    (c) => c.status !== 'completed' && c.publicationStatus !== 'completed'
+  );
+  const totalGoal = ongoingCampaigns.reduce((sum, c) => sum + (Number(c.goalAmount) || 0), 0);
+  const totalRaised = ongoingCampaigns.reduce((sum, c) => sum + (Number(c.raisedAmount) || 0), 0);
   const overallPercent = totalGoal > 0 ? Math.min(100, Math.round((totalRaised / totalGoal) * 100)) : 0;
-  const totalDonors = (campaigns || []).reduce((sum, c) => sum + (Number(c.donorsCount) || 0), 0);
+  const totalDonors = ongoingCampaigns.reduce((sum, c) => sum + (Number(c.donorsCount) || 0), 0);
 
   // Handlers
   const handleOpenEdit = (campaign) => {
@@ -463,7 +466,7 @@ const CAUSE_CATEGORIES = [
         <div className="bg-white border border-stone-200 rounded-2xl p-4 shadow-2xs">
           <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">Total Target</p>
           <p className="text-xl font-extrabold text-primary-dark mt-1">{formatCurrency(totalGoal)}</p>
-          <p className="text-[11px] text-stone-400 mt-0.5">{campaigns.length} total initiatives</p>
+          <p className="text-[11px] text-stone-400 mt-0.5">{ongoingCampaigns.length} ongoing initiatives</p>
         </div>
 
         <div className="bg-white border border-stone-200 rounded-2xl p-4 shadow-2xs">
