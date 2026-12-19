@@ -10,10 +10,12 @@ import { initialData } from '../data/initialData.js';
 import { fetchAllApplicationData } from '../services/supabaseService.js';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient.js';
 import DonationModal from '../components/common/DonationModal';
+import UpiDonationModal from '../components/common/UpiDonationModal';
 
 const SiteContext = createContext(null);
 const SiteDispatchContext = createContext(null);
 const DonationModalContext = createContext(null);
+const UpiDonationModalContext = createContext(null);
 
 function siteReducer(state, action) {
   switch (action.type) {
@@ -289,18 +291,37 @@ export function SiteProvider({ children }) {
     setDonationModalState({ isOpen: false, campaignId: null });
   };
 
+  // Global UPI Donation Modal Controller (Client-side UPI deep link + QR)
+  const [upiModalOpen, setUpiModalOpen] = useState(false);
+
+  const openUpiDonationModal = () => {
+    setUpiModalOpen(true);
+  };
+
+  const closeUpiDonationModal = () => {
+    setUpiModalOpen(false);
+  };
+
   return (
     <SiteContext.Provider value={{ ...state, reloadSiteData: loadData }}>
       <SiteDispatchContext.Provider value={dispatch}>
         <DonationModalContext.Provider value={{ openDonationModal, closeDonationModal }}>
-          {children}
+          <UpiDonationModalContext.Provider value={{ openUpiDonationModal, closeUpiDonationModal }}>
+            {children}
 
-          {/* Global Contribution Pledge Modal */}
-          <DonationModal
-            isOpen={donationModalState.isOpen}
-            onClose={closeDonationModal}
-            defaultCampaignId={donationModalState.campaignId}
-          />
+            {/* Global Contribution Pledge Modal */}
+            <DonationModal
+              isOpen={donationModalState.isOpen}
+              onClose={closeDonationModal}
+              defaultCampaignId={donationModalState.campaignId}
+            />
+
+            {/* Global Direct UPI Donation Modal */}
+            <UpiDonationModal
+              isOpen={upiModalOpen}
+              onClose={closeUpiDonationModal}
+            />
+          </UpiDonationModalContext.Provider>
         </DonationModalContext.Provider>
       </SiteDispatchContext.Provider>
     </SiteContext.Provider>
@@ -322,5 +343,11 @@ export function useSiteDispatch() {
 export function useDonationModal() {
   const context = useContext(DonationModalContext);
   if (!context) throw new Error('useDonationModal must be used within SiteProvider');
+  return context;
+}
+
+export function useUpiDonationModal() {
+  const context = useContext(UpiDonationModalContext);
+  if (!context) throw new Error('useUpiDonationModal must be used within SiteProvider');
   return context;
 }
